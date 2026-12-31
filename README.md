@@ -8,9 +8,6 @@ A beginner-friendly logic circuit sandbox written in Python.
 - Code and block-based microcontrollers
 - Beginner Mode (follow the arrows) and Engineer Mode (close the loop)
 
-## Run
-Install Python 3 with Tkinter, then run `python main.py`.
-
 ## Controls
 Pick a part and click the canvas. Click an output dot, then an input dot.
 Right-click deletes. Double-click a microcontroller to program it.
