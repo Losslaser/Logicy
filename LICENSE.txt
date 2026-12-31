@@ -1,0 +1,20 @@
+Logicy License 1.0
+Copyright (c) 2026 [YOUR NAME]. All rights reserved except as stated below.
+
+1. You may use Logicy for free, including at school or work.
+2. You may share unmodified copies for free, with this license included.
+3. You may not modify the source code or share modified versions of it.
+4. You may create and share mods as separate files that work with Logicy
+   without changing its source code. You own your own original mod code.
+5. You may not sell Logicy or mods for it.
+6. You may not claim Logicy as your own or remove this notice. Mods must
+   not pretend to be official.
+7. Mods must not destroy or damage players' saves, steal data, contain
+   malware, or act without the player's knowledge.
+8. A mod that changes saves must set MODIFIES_SAVES = True and clearly warn
+   players before they enter the program.
+9. If you break these terms, your permissions under this license end.
+
+LOGICY IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND. TO THE EXTENT
+ALLOWED BY LAW, THE AUTHOR IS NOT LIABLE FOR ANY DAMAGE OR LOSS ARISING FROM
+LOGICY OR FROM MODS MADE BY OTHERS.
