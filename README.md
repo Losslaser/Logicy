@@ -1,4 +1,4 @@
-# ⚡ Logicy
+# Logicy
 
 A beginner-friendly logic circuit sandbox written in Python.
 
