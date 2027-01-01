@@ -1,4 +1,4 @@
-"""Logicy - a small logic circuit sandbox. Run with: python main.py"""
+
 import ast, glob, json, os, runpy, shutil, sys, time, tkinter as tk
 from tkinter import messagebox
 
