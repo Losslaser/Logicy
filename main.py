@@ -133,7 +133,7 @@ class Logicy:
         self.save()
         self.slot = None
         self.clear_screen()
-        tk.Label(self.root, text="⚡ Logicy", font=("Segoe UI", 40, "bold"),
+        tk.Label(self.root, text="Logicy", font=("Segoe UI", 40, "bold"),
                  bg=self.c["bg"], fg=self.c["accent"]).pack(pady=(70, 30))
         for n in range(1, 6):
             used = "saved" if os.path.exists(self.path(n)) else "empty"
@@ -415,7 +415,7 @@ class Logicy:
                 cv.create_rectangle(x + 22, y + 8, x + 80, y + 62, fill="black")
                 text(x + 51, y + 35, f"{n:X}" if self.powered(p) else "", 28, "#ff5050")
             elif k == "Battery":
-                text(x + 40, y + 35, "🔋 Battery", 10)
+                text(x + 40, y + 35, "Battery", 10)
             else:
                 on = self.held == i if k == "Button" else p.get("on", False)
                 col = c["on"] if on else c["grid"]
