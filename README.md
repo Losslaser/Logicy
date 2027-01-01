@@ -8,6 +8,11 @@ A beginner-friendly logic circuit sandbox written in Python.
 - Code and block-based microcontrollers
 - Beginner Mode (follow the arrows) and Engineer Mode (close the loop)
 
+## Execution on Linux
+To execute logicy on linux, you need to run the source code over python in the console. Go into the fodler where the source code is located. Run: "python main.py"
+[Download Python](https://www.python.org/downloads/)
+[Sourcecode](
+
 ## Controls
 Pick a part and click the canvas. Click an output dot, then an input dot.
 Right-click deletes. Double-click a microcontroller to program it.
