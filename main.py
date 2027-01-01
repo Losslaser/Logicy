@@ -22,7 +22,6 @@ SAFE = (ast.Module, ast.Assign, ast.If, ast.Name, ast.Load, ast.Store, ast.Const
         ast.BoolOp, ast.And, ast.Or, ast.UnaryOp, ast.Not, ast.BinOp, ast.Add, ast.Sub,
         ast.BitXor, ast.BitAnd, ast.BitOr, ast.Compare, ast.Eq, ast.NotEq, ast.Lt, ast.Gt)
 
-
 def compile_code(text):
 
     tree = ast.parse(text)
