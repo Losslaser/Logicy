@@ -24,7 +24,7 @@ SAFE = (ast.Module, ast.Assign, ast.If, ast.Name, ast.Load, ast.Store, ast.Const
 
 
 def compile_code(text):
-    """Only simple logic is allowed, so a shared save file can't run harmful code."""
+
     tree = ast.parse(text)
     for node in ast.walk(tree):
         if not isinstance(node, SAFE):
@@ -463,7 +463,7 @@ class Logicy:
                 self.pending = (i, name)
             elif self.pending:
                 wire = [*self.pending, i, name]
-                # "-" (ground) only connects to "-"
+            
                 if (wire[1] == "-") == (name == "-") and wire not in self.wires:
                     self.wires.append(wire)
                 self.pending = None
