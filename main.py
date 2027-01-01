@@ -1,4 +1,3 @@
-
 import ast, glob, json, os, runpy, shutil, sys, time, tkinter as tk
 from tkinter import messagebox
 
@@ -22,8 +21,9 @@ SAFE = (ast.Module, ast.Assign, ast.If, ast.Name, ast.Load, ast.Store, ast.Const
         ast.BoolOp, ast.And, ast.Or, ast.UnaryOp, ast.Not, ast.BinOp, ast.Add, ast.Sub,
         ast.BitXor, ast.BitAnd, ast.BitOr, ast.Compare, ast.Eq, ast.NotEq, ast.Lt, ast.Gt)
 
-def compile_code(text):
 
+def compile_code(text):
+    """Only simple logic is allowed, so a shared save file can't run harmful code."""
     tree = ast.parse(text)
     for node in ast.walk(tree):
         if not isinstance(node, SAFE):
@@ -158,6 +158,14 @@ class Logicy:
         self.slot, self.mode = n, data["mode"]
         self.parts = {p["id"]: p for p in data["parts"]}
         self.wires = data["wires"]
+        for w in self.wires:
+            if len(w) == 4:  # old save: flip ground wires and keep the old shape
+                if w[1] == "-":
+                    w[:] = [w[2], "-", w[0], "-"]
+                a = self.pins(self.parts[w[0]]).get(w[1])
+                b = self.pins(self.parts[w[2]]).get(w[3])
+                mx = (a[0] + b[0]) / 2 if a and b else 0
+                w += [[[mx, a[1]], [mx, b[1]]] if a and b else [], False]
         self.editor()
 
     def save(self):
@@ -171,7 +179,8 @@ class Logicy:
     def editor(self):
         self.clear_screen()
         self.out, self.run = {}, {}
-        self.placing = self.pending = self.drag = self.held = None
+        self.placing = self.pending = self.drag = self.held = self.bend = None
+        self.bends = []
         self.mouse = (0, 0)
         top = tk.Frame(self.root, bg=self.c["panel"])
         top.pack(fill="x")
@@ -181,6 +190,17 @@ class Logicy:
         self.button(top, f"Mode: {self.mode}", self.toggle_mode,
                     bg=self.c["accent"], fg="white").pack(side="left", padx=3)
         self.button(top, "⚙ Settings", self.settings).pack(side="right", padx=3)
+        style = self.button(top, "", None)
+
+        def label():
+            style.config(text="New traces: " + ("Curved" if self.cfg.get("curved") else "Straight"))
+
+        def flip():
+            self.cfg["curved"] = not self.cfg.get("curved")
+            label()
+        style.config(command=flip)
+        label()
+        style.pack(side="left", padx=3)
         side = tk.Frame(self.root, bg=self.c["panel"], width=190)
         side.pack(side="left", fill="y")
         side.pack_propagate(False)
@@ -257,22 +277,24 @@ class Logicy:
         elif k == "Display":
             ins = ["1", "2", "4", "8"]
         elif k == "Battery":
-            outs = ["+", "-"]
+            outs = ["+"]
+            extra = {"-": (x + W, y + H * 2 / 3, False)}
         else:
             ins, outs = (["IN"] if eng else []), ["Y"]
         if eng and (k in GATES or "MCU" in k):
-            extra = {"+": (x + W / 2, y, False), "-": (x + W / 2, y + H, False)}
+            extra = {"+": (x + W / 2, y, False), "-": (x + W / 2, y + H, True)}
         if eng and k in ("LED", "Display"):
-            extra = {"-": (x + W / 2, y + H, False)}
+            extra = {"-": (x + W / 2, y + H, True)}
         for names, px, is_out in ((ins, x, False), (outs, x + W, True)):
             for i, n in enumerate(names):
-                extra[n] = (px, y + H * (i + 1) / (len(names) + 1), is_out)
+                extra[n] = (px, y + H * (i + 1) / (len(names) + (2 if k == "Battery" else 1)), is_out)
         return extra
 
     def signal(self, pid, pin):
-        gnd = pin == "-"
-        return any(d == pid and dp == pin and (sp == "-") == gnd and
-                   (gnd or self.out.get((s, sp), False)) for s, sp, d, dp in self.wires)
+        if pin == "-":
+            return any(w[0] == pid and w[1] == "-" and w[3] == "-" for w in self.wires)
+        return any(w[2] == pid and w[3] == pin and self.out.get((w[0], w[1]), False)
+                   for w in self.wires)
 
     def powered(self, p):
         if self.mode == "Beginner":
@@ -329,9 +351,49 @@ class Logicy:
             self.draw()
         self.root.after(100, self.tick)
 
-    def route(self, a, b):
-        mx = (a[0] + b[0]) / 2
-        return [(a[0], a[1]), (mx, a[1]), (mx, b[1]), (b[0], b[1])]
+    def route(self, a, b, bends, curved):
+        pts = [(a[0], a[1]), *map(tuple, bends), (b[0], b[1])]
+        if not curved:
+            return pts
+        if bends:  # smooth curve that passes through every bend point
+            ext = [pts[0], *pts, pts[-1]]
+            ctrl = [(p1, [p1[k] + (p2[k] - p0[k]) / 6 for k in (0, 1)],
+                     [p2[k] - (p3[k] - p1[k]) / 6 for k in (0, 1)], p2)
+                    for p0, p1, p2, p3 in zip(ext, ext[1:], ext[2:], ext[3:])]
+        else:
+            p, q = pts
+            dx = max(40, abs(q[0] - p[0]) / 2)
+            ctrl = [(p, (p[0] + dx, p[1]), (q[0] - dx, q[1]), q)]
+        out = [pts[0]]
+        for c in ctrl:
+            for n in range(1, 17):
+                t = n / 16
+                f = ((1 - t) ** 3, 3 * t * (1 - t) ** 2, 3 * t * t * (1 - t), t ** 3)
+                out.append(tuple(sum(f[j] * c[j][k] for j in range(4)) for k in (0, 1)))
+        return out
+
+    def wire_path(self, w):
+        a = self.pins(self.parts[w[0]]).get(w[1])
+        b = self.pins(self.parts[w[2]]).get(w[3])
+        return self.route(a, b, w[4], w[5]) if a and b else []
+
+    def trace(self, pts, color, **kw):
+        arrows = self.cfg["arrows"]
+        self.canvas.create_line(*pts, fill=color, width=3,
+                                arrow="last" if arrows else "none", **kw)
+        if not arrows:
+            return
+        segs = [(p, q, ((q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2) ** 0.5)
+                for p, q in zip(pts, pts[1:])]
+        half = sum(d for *_, d in segs) / 2
+        for p, q, d in segs:
+            if d and half <= d:
+                ux, uy = (q[0] - p[0]) / d, (q[1] - p[1]) / d
+                x, y = p[0] + ux * half, p[1] + uy * half
+                self.canvas.create_line(x - ux * 6, y - uy * 6, x + ux * 6, y + uy * 6,
+                                        fill=color, width=3, arrow="last")
+                return
+            half -= d
 
     def draw(self):
         cv, c = self.canvas, self.c
@@ -341,30 +403,22 @@ class Logicy:
                 cv.create_line(x, 0, x, cv.winfo_height(), fill=c["grid"])
             for y in range(0, cv.winfo_height(), 25):
                 cv.create_line(0, y, cv.winfo_width(), y, fill=c["grid"])
-        for s, sp, d, dp in self.wires:
-            a, b = self.pins(self.parts[s]).get(sp), self.pins(self.parts[d]).get(dp)
-            if not a or not b:
-                continue
-            color = c["on"] if self.out.get((s, sp)) else c["line"]
-            pts = self.route(a, b)
-            arrow = "last" if self.cfg["arrows"] else "none"
-            cv.create_line(*pts, fill=color, width=3, arrow=arrow)
-            if self.cfg["arrows"]:
-                (mx, y1), (_, y2) = pts[1], pts[2]
-                if abs(y2 - y1) > 20:
-                    m, step = (y1 + y2) / 2, 6 if y2 > y1 else -6
-                    cv.create_line(mx, m - step, mx, m + step, fill=color, width=3, arrow="last")
-                else:
-                    step = 6 if b[0] > a[0] else -6
-                    cv.create_line(mx - step, y1, mx + step, y1, fill=color, width=3, arrow="last")
+        for w in self.wires:
+            pts = self.wire_path(w)
+            if pts:
+                self.trace(pts, c["on"] if self.out.get((w[0], w[1])) else c["line"])
+                for x, y in w[4]:
+                    cv.create_oval(x - 3, y - 3, x + 3, y + 3, fill=c["accent"], outline="")
         for p in self.parts.values():
             self.draw_part(p)
         if self.pending:
             a = self.pins(self.parts[self.pending[0]])[self.pending[1]]
-            cv.create_line(a[0], a[1], *self.mouse, fill=c["accent"], dash=(4, 3))
+            self.trace(self.route(a, self.mouse, self.bends, self.cfg.get("curved")),
+                       c["accent"], dash=(4, 3))
         hint = (f"Placing {self.placing}: click the canvas." if self.placing else
-                "Click an output dot, then an input dot.\nRight-click deletes.\n"
-                "Double-click an MCU to program it.")
+                "Click an output dot, click empty space to add bends, then click an input dot. "
+                "Hold Shift for level lines.\nDrag bends to move them.\nDouble-click a trace: "
+                "straight/curved.\nRight-click: undo or delete.\nDouble-click an MCU to program it.")
         if self.mode == "Engineer":
             hint += "\n\nMake a loop: Battery + → parts → back to Battery -."
         if not self.status.cget("text").startswith("MCU error"):
@@ -441,6 +495,31 @@ class Logicy:
                 if abs(px - x) < 9 and abs(py - y) < 9:
                     return i, name, is_out
 
+    def bend_at(self, x, y):
+        for w in self.wires:
+            if self.wire_path(w):
+                for point in w[4]:
+                    if abs(point[0] - x) < 7 and abs(point[1] - y) < 7:
+                        return w, point
+
+    def wire_at(self, x, y):
+        for w in reversed(self.wires):
+            pts = self.wire_path(w)
+            for (x1, y1), (x2, y2) in zip(pts, pts[1:]):
+                dx, dy = x2 - x1, y2 - y1
+                t = max(0, min(1, ((x - x1) * dx + (y - y1) * dy) / (dx * dx + dy * dy or 1)))
+                if (x - x1 - t * dx) ** 2 + (y - y1 - t * dy) ** 2 < 49:
+                    return w
+
+    def snap(self, e):
+        if self.pending and e.state & 1:  # Shift: level with the previous point
+            last = self.bends[-1] if self.bends else self.pins(
+                self.parts[self.pending[0]])[self.pending[1]]
+            if abs(e.x - last[0]) > abs(e.y - last[1]):
+                return e.x, last[1]
+            return last[0], e.y
+        return e.x, e.y
+
     def part_at(self, x, y):
         for i, p in reversed(list(self.parts.items())):
             if p["x"] <= x <= p["x"] + W and p["y"] <= y <= p["y"] + H:
@@ -459,15 +538,20 @@ class Logicy:
         if hit:
             i, name, is_out = hit
             if is_out:
-                self.pending = (i, name)
+                self.pending, self.bends = (i, name), []
             elif self.pending:
                 wire = [*self.pending, i, name]
-            
-                if (wire[1] == "-") == (name == "-") and wire not in self.wires:
-                    self.wires.append(wire)
-                self.pending = None
+                if (wire[1] == "-") == (name == "-") and all(w[:4] != wire for w in self.wires):
+                    self.wires.append(wire + [self.bends, bool(self.cfg.get("curved"))])
+                self.pending, self.bends = None, []
             return
-        self.pending = None
+        if self.pending:
+            self.bends.append(list(self.snap(e)))
+            return
+        hit = self.bend_at(e.x, e.y)
+        if hit:
+            self.bend = hit[1]
+            return
         i = self.part_at(e.x, e.y)
         if i:
             p = self.parts[i]
@@ -476,7 +560,9 @@ class Logicy:
             self.drag = [i, e.x - p["x"], e.y - p["y"], e.x, e.y, False]
 
     def motion(self, e):
-        self.mouse = (e.x, e.y)
+        self.mouse = self.snap(e)
+        if self.bend:
+            self.bend[:] = [e.x, e.y]
         if self.drag:
             i, dx, dy, sx, sy, moved = self.drag
             if moved or abs(e.x - sx) + abs(e.y - sy) > 5:
@@ -488,11 +574,18 @@ class Logicy:
             p = self.parts[self.drag[0]]
             if p["type"] in ("Switch", "Lever"):
                 p["on"] = not p.get("on", False)
-        self.drag = self.held = None
+        self.drag = self.held = self.bend = None
 
     def delete(self, e):
+        if self.pending and self.bends:
+            self.bends.pop()
+            return
         if self.pending or self.placing:
             self.pending = self.placing = None
+            return
+        hit = self.bend_at(e.x, e.y)
+        if hit:
+            hit[0][4].remove(hit[1])
             return
         i = self.part_at(e.x, e.y)
         if i:
@@ -501,20 +594,19 @@ class Logicy:
             self.wires = [w for w in self.wires if i not in (w[0], w[2])]
             self.out = {k: v for k, v in self.out.items() if k[0] != i}
             return
-        for w in self.wires:
-            a = self.pins(self.parts[w[0]]).get(w[1])
-            b = self.pins(self.parts[w[2]]).get(w[3])
-            if a and b:
-                pts = self.route(a, b)
-                for (x1, y1), (x2, y2) in zip(pts, pts[1:]):
-                    if (min(x1, x2) - 6 <= e.x <= max(x1, x2) + 6
-                            and min(y1, y2) - 6 <= e.y <= max(y1, y2) + 6):
-                        self.wires.remove(w)
-                        return
+        w = self.wire_at(e.x, e.y)
+        if w:
+            self.wires.remove(w)
 
     # ---------- programming ----------
     def double(self, e):
+        if self.pending or self.placing or self.pin_at(e.x, e.y):
+            self.press(e)
+            return
         i = self.part_at(e.x, e.y)
+        w = self.wire_at(e.x, e.y)
+        if not i and w:
+            w[5] = not w[5]
         if i and self.parts[i]["type"] == "MCU":
             self.code_editor(self.parts[i])
         elif i and self.parts[i]["type"] == "Block-MCU":
@@ -550,7 +642,17 @@ class Logicy:
         bar = tk.Frame(win, bg=self.c["panel"])
         bar.pack(side="left", fill="y", padx=8, pady=8)
         area = tk.Canvas(win, width=380, height=460, bg=self.c["bg"], highlightthickness=0)
-        area.pack(side="left")
+        scroll = tk.Scrollbar(win, command=area.yview)
+        area.config(yscrollcommand=scroll.set)
+        area.pack(side="left", fill="y")
+        scroll.pack(side="left", fill="y")
+
+        def wheel(e):
+            up = e.num == 4 or e.delta > 0
+            area.yview_scroll(-1 if up else 1, "units")
+        for event in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+            win.bind(event, wheel)
+        area.config(yscrollincrement=34)
 
         def redraw():
             self.run.pop(p["id"], None)
@@ -585,16 +687,19 @@ class Logicy:
                 if kind in ("if", "else"):
                     depth += 1
 
+            area.config(scrollregion=(0, 0, 380, max(int(area["height"]), 50 + len(blocks) * 34)))
+
         def move(n, y):
+            y = area.canvasy(y)
             new = max(0, min(len(blocks) - 1, int((y - 42) // 34)))
             if new != n:
                 blocks.insert(new, blocks.pop(n))
                 redraw()
 
         def add(kind):
-            if len(blocks) < 12:
-                blocks.append([kind, BLOCKS[kind][1], BLOCKS[kind][2]])
-                redraw()
+            blocks.append([kind, BLOCKS[kind][1], BLOCKS[kind][2]])
+            redraw()
+            area.yview_moveto(1)
         for kind in BLOCKS:
             self.button(bar, "+ " + kind, lambda k=kind: add(k),
                         bg=BLOCKS[kind][0], fg="black").pack(fill="x", pady=3)
